@@ -3,6 +3,7 @@ const Spotlight = require('../models/Spotlight');
 const Wallpaper = require('../models/Wallpaper');
 const coverStorage = require('../services/spotlightCoverStorage');
 const { normalizeTerm, resolveMetadataAlias, matchedAssetId } = require('../utils/wallpaperMetadata');
+const { collectionVisit, collectionPipeline, nextCollectionCursor } = require('../utils/collectionPagination');
 
 function text(value, max, required = false) {
     if (value == null && !required) return '';
@@ -110,17 +111,32 @@ exports.getCollection = async (req, res) => {
         if (!banner) return res.status(404).json({ msg: 'Esta colección ya no está disponible.' });
         const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
         const limit = 20;
-        const records = await Wallpaper.find(tagFilter(banner.collectionTag)).sort({ createdAt: -1, _id: -1 })
-            .skip((page - 1) * limit).limit(limit + 1).populate('artist', 'username profilePic isVerified');
+        let records, hasMore, nextCursor;
+        if (req.query.pagination === 'cursor') {
+            const visit = collectionVisit(req.query.cursor, req.params.id);
+            const ranked = await Wallpaper.aggregate(collectionPipeline(tagFilter(banner.collectionTag), visit, limit));
+            const selected = ranked.slice(0, limit);
+            hasMore = ranked.length > limit;
+            nextCursor = hasMore ? nextCollectionCursor(selected[selected.length - 1], visit, req.params.id) : null;
+            const documents = await Wallpaper.find({ ...tagFilter(banner.collectionTag), _id: { $in: selected.map(item => item._id) } })
+                .populate('artist', 'username profilePic isVerified');
+            const byId = new Map(documents.map(item => [String(item._id), item]));
+            records = selected.map(item => byId.get(String(item._id))).filter(Boolean);
+        } else {
+            // Older app versions keep their existing page contract.
+            records = await Wallpaper.find(tagFilter(banner.collectionTag)).sort({ createdAt: -1, _id: -1 })
+                .skip((page - 1) * limit).limit(limit + 1).populate('artist', 'username profilePic isVerified');
+            hasMore = records.length > limit;
+        }
         res.set('Cache-Control', 'no-store');
         const items = records.slice(0, limit).map(record => {
             const item = record.toObject ? record.toObject() : record;
             const assetId = matchedAssetId(item, banner.collectionTag);
             return assetId ? { ...item, matchedAssetId: assetId } : item;
         });
-        return res.json({ items, hasMore: records.length > limit });
-    } catch {
-        return res.status(500).json({ msg: 'No se pudieron cargar los fondos de la colección.' });
+        return res.json({ items, hasMore, ...(nextCursor !== undefined ? { nextCursor } : {}) });
+    } catch (error) {
+        return res.status(error.status || 500).json({ msg: error.status ? error.message : 'No se pudieron cargar los fondos de la colección.' });
     }
 };
 
