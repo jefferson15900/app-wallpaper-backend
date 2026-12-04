@@ -10,7 +10,7 @@ const aiQueue = require('../services/aiQueue');
 const { randomUUID } = require('node:crypto');
 const { parseMetadata, parseAssetMetadata, effectiveMetadata, searchTagsFor, searchDescriptionsFor, matchedAssetId, removeMetadataTag, addMetadataTag, setMetadataDescription, metadataError, normalizeTerm } = require('../utils/wallpaperMetadata');
 const { parseDiscoveryInterests, orderDiscoveryFeed } = require('../utils/discoveryInterests');
-const { planRelatedDiscovery, mixRelatedDiscovery } = require('../utils/relatedDiscovery');
+const { relatedDiscoveryCategories, planRelatedDiscovery, mixRelatedDiscovery } = require('../utils/relatedDiscovery');
 const { updateMetadata, mergeWithMetadata } = require('../services/wallpaperMetadataService');
 const { cleanTags } = require('../config/tags');
 const { resolveSearchConcepts, resolveTagsArray } = require('../utils/tagResolver');
@@ -841,7 +841,7 @@ exports.getRelatedWallpapers = async (req, res) => {
         const page     = Math.max(1, parseInt(req.query.page)  || 1);
         const limit    = Math.max(1, Math.min(50, parseInt(req.query.limit) || 12));
         const skip     = (page - 1) * limit;
-        const rankingVersion = 4;
+        const rankingVersion = 5;
         const assetId = typeof req.query.assetId === 'string' ? req.query.assetId : '';
         const parsedSeed = typeof req.query.seed === 'string' ? Number(req.query.seed) : NaN;
         const hasSeed = req.query.seed !== '' && Number.isFinite(parsedSeed) && parsedSeed >= 0 && parsedSeed < 1;
@@ -885,14 +885,15 @@ exports.getRelatedWallpapers = async (req, res) => {
         const franchises = categoryTags('franchises');
         const styles = categoryTags('styles');
         const colors = categoryTags('colors');
-        const identityTags = characters.length ? characters : franchises;
-        const discoveryTags = [...new Set([...franchises, ...styles])]
-            .filter(tag => !identityTags.includes(tag));
-        const canDiscover = identityTags.length > 0 && discoveryTags.length > 0 && limit > 1;
-        const discoveryCondition = { $and: [
-            { $eq: [{ $size: { $setIntersection: ['$tags', identityTags] } }, 0] },
-            { $gt: [{ $size: { $setIntersection: ['$tags', discoveryTags] } }, 0] },
-        ] };
+        const canDiscover = limit > 1;
+        const discovery = relatedDiscoveryCategories(originalTags, [...characters, ...franchises]);
+        const discoveryStages = [
+            { $addFields: { relatedCategory: discovery.expression } },
+            { $match: { $or: [
+                { relatedCategory: { $ne: null } },
+                { tags: { $in: originalTags } },
+            ] } },
+        ];
         // La frecuencia conserva una salida razonable para publicaciones sin metadatos estructurados.
         const tagCounts = await Wallpaper.aggregate([
             { $match: { status: 'approved', tags: { $in: originalTags } } },
@@ -912,9 +913,10 @@ exports.getRelatedWallpapers = async (req, res) => {
                 $match: {
                     status : 'approved',
                     _id    : { $ne: original._id },
-                    tags   : { $in: originalTags },
+                    tags   : { $in: canDiscover ? [...new Set([...originalTags, ...discovery.tags])] : originalTags },
                 },
             },
+            ...discoveryStages,
             {
                 $addFields: {
                     characterMatches: { $size: { $setIntersection: ['$tags', characters] } },
@@ -999,29 +1001,34 @@ exports.getRelatedWallpapers = async (req, res) => {
         if (canDiscover) {
             // Count eligible pools first, keeping pagination bounded even deep in the catalog.
             const counts = await Wallpaper.aggregate([
-                ...candidateStages.filter(stage => !stage.$addFields && !stage.$sort),
-                { $group: { _id: discoveryCondition, count: { $sum: 1 } } },
+                ...candidateStages.filter(stage => !stage.$sort && (!stage.$addFields || stage.$addFields.relatedCategory)),
+                { $group: { _id: '$relatedCategory', count: { $sum: 1 } } },
             ]);
             const plan = planRelatedDiscovery(
-                counts.find(entry => entry._id === false)?.count || 0,
-                counts.find(entry => entry._id === true)?.count || 0,
+                counts.find(entry => entry._id === null)?.count || 0,
+                counts.filter(entry => entry._id !== null),
                 page, limit, randomMultiplier,
             );
-            const poolStages = (condition, offset, count) => [
-                { $match: { $expr: condition } },
+            const poolStages = (category, offset, count) => [
+                { $match: { relatedCategory: category } },
+                ...(category ? [{ $sort: { relatedRandomOrder: -1, createdAt: -1, _id: -1 } }] : []),
                 { $skip: offset },
                 // MongoDB requires a positive $limit, including for an exhausted pool.
                 ...(count ? [{ $limit: count }] : [{ $match: { $expr: false } }]),
                 projection,
             ];
             const [pools] = await Wallpaper.aggregate([
-                ...candidateStages,
+                // Rank and populate only this batch's categories, rather than the entire catalogue.
+                ...candidateStages.flatMap(stage => stage.$addFields?.relatedCategory ? [stage,
+                    { $match: { relatedCategory: { $in: [null, ...plan.selections.map(entry => entry.category)] } } },
+                ] : [stage]),
                 { $facet: {
-                    main: poolStages({ $not: [discoveryCondition] }, plan.mainSkip, plan.mainTake),
-                    discovery: poolStages(discoveryCondition, plan.discoverySkip, plan.discoveryTake),
+                    main: poolStages(null, plan.mainSkip, plan.mainTake),
+                    ...Object.fromEntries(plan.selections.map((selection, index) => [`discovery${index}`,
+                        poolStages(selection.category, selection.skip, selection.take)])),
                 } },
             ]);
-            results = mixRelatedDiscovery(pools.main, pools.discovery);
+            results = mixRelatedDiscovery(pools.main, plan.selections.flatMap((_, index) => pools[`discovery${index}`]));
         } else {
             results = await Wallpaper.aggregate([
                 ...candidateStages, { $skip: skip }, { $limit: limit }, projection,
@@ -1031,9 +1038,12 @@ exports.getRelatedWallpapers = async (req, res) => {
         // ── 4. GUARDAR cache solo en página 1 y cuando no hay una etiqueta de prioridad ──
         const orderedTerms = [...characters, ...franchises, ...styles, ...colors, ...originalTags];
         const related = results.map(result => {
-            const term = orderedTerms.find(value => result.tags?.includes(value));
-            const imageId = term && matchedAssetId(result, term);
-            return imageId ? { ...result, matchedAssetId: imageId } : result;
+            const terms = result.relatedCategory
+                ? discovery.categories.find(entry => entry.category === result.relatedCategory).terms : orderedTerms;
+            const imageId = terms.filter(value => result.tags?.includes(value))
+                .map(term => matchedAssetId(result, term)).find(Boolean);
+            const { relatedCategory, ...wallpaper } = result;
+            return imageId ? { ...wallpaper, matchedAssetId: imageId } : wallpaper;
         });
 
         if (page === 1 && !primaryTag && !hasSeed && !assetId && related.length > 0) {
