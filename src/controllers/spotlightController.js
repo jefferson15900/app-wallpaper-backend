@@ -105,42 +105,13 @@ exports.addSpotlight = async (req, res) => {
 
 exports.getCollection = async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ msg: 'Colección inválida.' });
-    const seed = typeof req.query.seed === 'string' && req.query.seed.trim() !== '' ? Number(req.query.seed) : NaN;
-    if (req.query.seed !== undefined && (!Number.isFinite(seed) || seed < 0 || seed >= 1)) {
-        return res.status(400).json({ msg: 'Orden de colección inválido.' });
-    }
     try {
         const banner = await Spotlight.findOne({ _id: req.params.id, targetType: 'collection' });
         if (!banner) return res.status(404).json({ msg: 'Esta colección ya no está disponible.' });
         const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
         const limit = 20;
-        const filter = tagFilter(banner.collectionTag);
-        // One deterministic shuffle across all pages; older clients retain date ordering.
-        const records = Number.isFinite(seed)
-            ? await Wallpaper.aggregate([
-                { $match: filter },
-                { $addFields: { collectionRandomOrder: {
-                    $mod: [{ $multiply: [
-                        { $reduce: {
-                            input: { $range: [0, 24] }, initialValue: 0,
-                            in: { $mod: [{ $add: [
-                                { $multiply: ['$$value', 31] },
-                                { $indexOfBytes: ['0123456789abcdef', {
-                                    $substrBytes: [{ $toString: '$_id' }, '$$this', 1],
-                                }] },
-                            ] }, 16777213] },
-                        } },
-                        Math.floor(seed * 16777212) + 1,
-                    ] }, 16777213],
-                } } },
-                { $sort: { collectionRandomOrder: -1, _id: -1 } },
-                { $skip: (page - 1) * limit },
-                { $limit: limit + 1 },
-                { $project: { collectionRandomOrder: 0, searchDescriptions: 0, uploadRequestId: 0 } },
-            ])
-            : await Wallpaper.find(filter).sort({ createdAt: -1, _id: -1 })
-                .skip((page - 1) * limit).limit(limit + 1);
-        await Wallpaper.populate(records, { path: 'artist', select: 'username profilePic isVerified' });
+        const records = await Wallpaper.find(tagFilter(banner.collectionTag)).sort({ createdAt: -1, _id: -1 })
+            .skip((page - 1) * limit).limit(limit + 1).populate('artist', 'username profilePic isVerified');
         res.set('Cache-Control', 'no-store');
         const items = records.slice(0, limit).map(record => {
             const item = record.toObject ? record.toObject() : record;
