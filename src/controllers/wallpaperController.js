@@ -587,6 +587,55 @@ exports.searchWallpapers = async (req, res) => {
 
 
 
+exports.getPopularWallpapers = async (req, res) => {
+    const { type = 'all', cursor: token } = req.query;
+    if (!['all', 'image', 'video'].includes(type)) {
+        return res.status(400).json({ msg: 'Tipo de wallpaper inválido.' });
+    }
+
+    try {
+        const limit = 12;
+        const key = searchKey('\0popular-wallpapers', type);
+        const cursor = readSearchCursor(token, key);
+        const seed = cursor?.seed ?? Math.random();
+        const filter = { status: 'approved', imageUrl: { $type: 'string', $ne: '' } };
+        if (type === 'image') filter.type = { $in: ['image', null] };
+        if (type === 'video') filter.type = 'video';
+
+        const rows = await Wallpaper.aggregate([
+            { $match: filter },
+            { $set: { randomizedScore: { $add: [
+                // The shuffle stays fixed across pages and prioritizes downloaded wallpapers.
+                { $cond: [{ $gt: ['$downloads', 0] }, 2, 1] },
+                { $divide: [{ $toDouble: { $toHashedIndexKey: { $concat: [String(seed), ':', { $toString: '$_id' }] } } }, 2 ** 64] },
+            ] } } },
+            ...(cursor ? [{ $match: { $or: [
+                { randomizedScore: { $lt: cursor.score } },
+                { randomizedScore: cursor.score, _id: { $lt: new mongoose.Types.ObjectId(cursor.id) } },
+            ] } }] : []),
+            { $sort: { randomizedScore: -1, _id: -1 } },
+            { $lookup: { from: 'users', localField: 'artist', foreignField: '_id', as: 'artist', pipeline: [
+                { $match: { isActive: { $ne: false } } },
+                { $project: { username: 1, profilePic: 1, isVerified: 1 } },
+            ] } },
+            { $unwind: '$artist' },
+            { $limit: limit + 1 },
+            { $unset: ['uploadRequestId', 'searchDescriptions'] },
+        ]);
+
+        const page = rows.slice(0, limit);
+        const hasMore = rows.length > limit;
+        const nextCursor = hasMore ? nextSearchCursor(page[page.length - 1], key, seed, 'exact') : null;
+        const items = page.map(({ randomizedScore, ...item }) => ({ ...item, price: item.price ?? 0 }));
+        res.set('Cache-Control', 'no-store');
+        return res.json({ items, hasMore, nextCursor });
+    } catch (error) {
+        if (error.statusCode === 400) return res.status(400).json({ msg: error.message });
+        console.error('Error al cargar fondos populares:', error);
+        return res.status(500).json({ msg: 'No se pudieron cargar los fondos populares.' });
+    }
+};
+
 // ==========================================
 // 🕒 FUNCIÓN 3: LO MÁS NUEVO (EXPLORAR)
 // ==========================================

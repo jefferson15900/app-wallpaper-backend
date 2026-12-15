@@ -5,7 +5,8 @@
   "main": "index.js",
   "scripts": {
     "dictionary:prepare": "node scripts/import-freedict.cts",
-    "dictionary:import": "node scripts/import-freedict.cts --apply"
+    "dictionary:import": "node scripts/import-freedict.cts --apply",
+    "start": "node index.js"
   },
   "keywords": [],
   "author": "",

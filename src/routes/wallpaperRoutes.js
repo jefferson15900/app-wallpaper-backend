@@ -27,6 +27,7 @@ let lastTagsUpdate = null;
 router.get('/search', wallpaperController.searchWallpapers);
 router.get('/search/suggestions', searchSuggestions);
 router.get('/search/popular', popularSearchTags);
+router.get('/search/popular-wallpapers', wallpaperController.getPopularWallpapers);
 router.get('/metadata/schema', (req, res) => res.json({ version: 1,
     fields: METADATA_FIELDS,
     adminTags: { classified: true, perAsset: true, scopedRemoval: true, briefDescription: true, briefDescriptionTranslation: true },
