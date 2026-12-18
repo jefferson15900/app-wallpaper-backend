@@ -3,3 +3,11 @@ node_modules
 .DS_Store
 reports/metadata-migration/
 reports/freedict/
+
+# Local temporary files
+/temp/
+/tmp/
+*.tmp
+*.log
+Thumbs.db
+[Dd]esktop.ini
