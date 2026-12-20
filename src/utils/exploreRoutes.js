@@ -1,6 +1,6 @@
 const { effectiveMetadata, normalizeMetadata, normalizeTerm, resolveMetadataAlias, ALIASES } = require('./wallpaperMetadata');
 
-const EXPLORE_FIELDS = ['styles', 'franchises', 'characters', 'subjects', 'environments', 'colors', 'extraTags'];
+const EXPLORE_FIELDS = ['styles', 'visualTreatments', 'franchises', 'characters', 'subjects', 'environments', 'colors', 'extraTags'];
 
 function canonicalRoute(field, value) {
     if (typeof value !== 'string' || !value.trim() || value.length > 80 || /[\x00-\x1f]/.test(value)) return '';
@@ -35,7 +35,7 @@ function selectExploreRoutes(source, candidates, limit = 4) {
         const term = canonicalRoute(candidate.field, candidate.term);
         return term ? [{ ...candidate, term }] : [];
     });
-    const priority = ['characters', 'franchises', 'styles', 'environments', 'colors', 'subjects', 'extraTags', 'tags'];
+    const priority = ['characters', 'franchises', 'styles', 'visualTreatments', 'environments', 'colors', 'subjects', 'extraTags', 'tags'];
     const relevant = available.filter(route => source.some(value => value.term === route.term))
         .sort((a, b) => priority.indexOf(a.field) - priority.indexOf(b.field));
     const selected = [];

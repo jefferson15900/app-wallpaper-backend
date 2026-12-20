@@ -1,8 +1,8 @@
-const METADATA_FIELDS = ['subjects', 'styles', 'colors', 'environments', 'characters', 'franchises', 'extraTags'];
+const METADATA_FIELDS = ['subjects', 'styles', 'visualTreatments', 'colors', 'environments', 'characters', 'franchises', 'extraTags'];
 const DESCRIPTION_FIELDS = ['description', 'descriptionEs', 'descriptionEn'];
 const TEXT_FIELDS = [...DESCRIPTION_FIELDS, 'descriptionEnSource', 'descriptionEsSource'];
-const FIELD_NAMES = { subjects: 'sujetos', styles: 'estilos', colors: 'colores', environments: 'ambientes', characters: 'personajes', franchises: 'series o franquicias', extraTags: 'etiquetas adicionales' };
-const SPANISH_FIELDS = { sujetos: 'subjects', estilos: 'styles', colores: 'colors', ambientes: 'environments', personajes: 'characters', franquicias: 'franchises', series: 'franchises', etiquetasAdicionales: 'extraTags', descripcion: 'description', descripción: 'description' };
+const FIELD_NAMES = { subjects: 'sujetos', styles: 'estilos', visualTreatments: 'tratamiento visual', colors: 'colores', environments: 'ambientes', characters: 'personajes', franchises: 'series o franquicias', extraTags: 'etiquetas adicionales' };
+const SPANISH_FIELDS = { sujetos: 'subjects', estilos: 'styles', tratamientoVisual: 'visualTreatments', tratamientosVisuales: 'visualTreatments', colores: 'colors', ambientes: 'environments', personajes: 'characters', franquicias: 'franchises', series: 'franchises', etiquetasAdicionales: 'extraTags', descripcion: 'description', descripción: 'description' };
 // Explicit equivalents only: free tags are never guessed into a category.
 const ALIASES = {
     styles: {
@@ -14,6 +14,10 @@ const ALIASES = {
         'pixel art': ['pixelart', 'arte pixelado', 'arte de pixeles'], illustration: ['ilustracion', 'ilustraciones', 'illustrations'],
         photography: ['fotografia', 'fotografias', 'fotografico', 'fotografica'], '3d': ['tridimensional', 'tres dimensiones', 'three dimensional'],
         motivational: ['motivacional', 'motivacion', 'motivation'], typography: ['tipografia', 'tipografico', 'tipografica'],
+    },
+    visualTreatments: {
+        neon: [], 'high contrast': ['alto contraste'], 'black and white': ['blanco y negro'],
+        blur: ['desenfoque'], 'film grain': ['granulado'],
     },
     colors: {
         blue: ['azul', 'azules'], red: ['rojo', 'roja', 'rojos', 'rojas'], green: ['verde', 'verdes'],

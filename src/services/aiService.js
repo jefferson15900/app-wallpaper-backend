@@ -2,8 +2,9 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { METADATA_FIELDS, normalizeMetadata } = require('../utils/wallpaperMetadata');
 
 const prompt = `Describe this wallpaper for an image search catalog. Return ONLY a JSON object with these arrays of concise English terms and a brief description:
-{"subjects":[],"styles":[],"colors":[],"environments":[],"characters":[],"franchises":[],"extraTags":[],"description":""}
+{"subjects":[],"styles":[],"visualTreatments":[],"colors":[],"environments":[],"characters":[],"franchises":[],"extraTags":[],"description":""}
 subjects: main visible objects, people or places. styles: anime, cartoon, cyberpunk, fantasy, sci-fi, abstract, minimalist, gaming, pixel art, illustration, photography, typography, etc.
+visualTreatments: visible lighting, tonal or texture effects such as neon, high contrast, black and white, blur or film grain. Keep these separate from styles and colors.
 colors: up to 3 prominent colors. environments: visible settings, weather and time of day (forest, night, rain, sunset, etc.), even when a main subject is present.
 characters: exact names ONLY when confidently recognizable; otherwise leave empty. Do not guess franchise or character from generic appearance. Gaming requires an identifiable game origin.
 franchises: the recognizable series, franchise or fictional universe, separate from the character (Meowth -> pokemon; Goku -> dragon ball). Use its official English name when known. Leave empty if uncertain; do not infer a franchise from a generic style or subject.
@@ -35,7 +36,7 @@ async function analyzeImage(imageUrl) {
     if (!METADATA_FIELDS.every(field => Object.hasOwn(metadata, field)) || !METADATA_FIELDS.some(field => metadata[field].length) || !metadata.description) {
         throw new Error('La IA no devolvió una clasificación completa y útil.');
     }
-    return { metadata, model: modelName, version: 2 };
+    return { metadata, model: modelName, version: 3 };
 }
 
 async function translateDescription(text, sourceLanguage = 'es') {

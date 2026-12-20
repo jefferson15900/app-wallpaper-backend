@@ -1,6 +1,6 @@
 const { effectiveMetadata, normalizeTerm } = require('./wallpaperMetadata');
 
-const FIELDS = new Set(['subjects', 'styles', 'colors', 'environments', 'characters', 'franchises']);
+const FIELDS = new Set(['subjects', 'styles', 'visualTreatments', 'colors', 'environments', 'characters', 'franchises']);
 
 function parseDiscoveryInterests(raw) {
     if (typeof raw !== 'string' || raw.length > 4000) return [];

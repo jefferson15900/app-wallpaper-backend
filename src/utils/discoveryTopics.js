@@ -2,7 +2,7 @@ const { createHash } = require('node:crypto');
 const { ALIASES, effectiveMetadata, normalizeTerm, resolveMetadataAlias } = require('./wallpaperMetadata');
 const { normalizeSearchText, IGNORED_SEARCH_WORDS } = require('./searchQuery');
 
-const FIELDS = ['styles', 'subjects', 'environments', 'colors', 'characters', 'franchises'];
+const FIELDS = ['styles', 'visualTreatments', 'subjects', 'environments', 'colors', 'characters', 'franchises'];
 // Vocabulary, not a list of collections: a topic exists only when the catalogue supports it.
 const SUBJECTS = {
     city: ['Ciudades', 'Cities'], car: ['Autos', 'Cars'], girl: ['Chicas', 'Girls'], boy: ['Chicos', 'Boys'],
@@ -52,7 +52,7 @@ function concept(field, raw) {
     if (typeof raw !== 'string' || !raw.trim() || raw.length > 60 || /[\x00-\x1f<>\n]/.test(raw)) return null;
     const term = resolveMetadataAlias(raw) ?? normalizeTerm(raw);
     if (field === 'characters' || field === 'franchises') return { field, term };
-    const vocabulary = { subjects: SUBJECTS, styles: STYLES, environments: ENVIRONMENTS, colors: COLORS }[field];
+    const vocabulary = { visualTreatments: ALIASES.visualTreatments, subjects: SUBJECTS, styles: STYLES, environments: ENVIRONMENTS, colors: COLORS }[field];
     return vocabulary && Object.hasOwn(vocabulary, term) ? { field, term } : null;
 }
 
@@ -63,6 +63,11 @@ function topicTitles(concepts) {
             es: by.styles === 'minimalist' ? 'Fondos minimalistas' : by.styles === '3d' ? 'Arte en 3D' : `Fondos de ${STYLES[by.styles][0].toLowerCase()}`,
             en: by.styles === 'cartoon' ? 'Cartoon wallpapers' : by.styles === 'minimalist' ? 'Minimalist wallpapers' : `${STYLES[by.styles][1]} wallpapers`,
         };
+        if (by.visualTreatments) {
+            const term = by.visualTreatments;
+            const effect = term === 'neon' ? 'neón' : ALIASES.visualTreatments[term][0];
+            return { es: term === 'black and white' ? 'Fondos en blanco y negro' : `Fondos con ${effect}`, en: `${upperFirst(term)} wallpapers` };
+        }
         if (by.subjects) return { es: `Fondos de ${SUBJECTS[by.subjects][0].toLowerCase()}`, en: `${upperFirst(by.subjects)} wallpapers` };
         if (by.environments) return { es: ENVIRONMENTS[by.environments][0], en: ENVIRONMENTS[by.environments][1] };
         if (by.colors) return { es: `Fondos en ${COLORS[by.colors][0]}`, en: `${upperFirst(COLORS[by.colors][1])} wallpapers` };
