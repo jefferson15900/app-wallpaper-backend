@@ -43,6 +43,7 @@ async function dryRun(collection, target, output) {
         withoutTags: 0, withFranchises: 0, franchiseValues: {},
     };
     const samples = [];
+    const matches = MIGRATION_VERSION === 'copy-black-and-white-v2' ? ['wallpaperId,status'] : null;
     const projection = Object.fromEntries(['_id', ...SNAPSHOT_FIELDS].map(field => [field, 1]));
     try {
         for await (const record of collection.find({}, { projection }).batchSize(100)) {
@@ -53,6 +54,7 @@ async function dryRun(collection, target, output) {
             if (franchises.size) { summary.withFranchises++; }
             for (const title of franchises) { summary.franchiseValues[title] = (summary.franchiseValues[title] || 0) + 1; }
             const entry = planLegacyWallpaper(record, summary.runId);
+            if (matches && entry.skip !== 'no_match') matches.push(`${record._id},${entry.skip || 'ready'}`);
             if (entry.skip) {
                 for (const term of entry.reviewTags || []) { summary.reviewTags[term] = (summary.reviewTags[term] || 0) + 1; }
             }
@@ -68,6 +70,11 @@ async function dryRun(collection, target, output) {
         fs.fsyncSync(descriptor);
     } finally { fs.closeSync(descriptor); }
     summary.planSha256 = await fileHash(plan);
+    if (matches) {
+        summary.matches = matches.length - 1;
+        fs.writeFileSync(path.join(directory, 'wallpapers.csv'), matches.join('\n') + '\n', { flag: 'wx' });
+        console.log(`Coincidencias: ${summary.matches}. Lista: ${path.join(directory, 'wallpapers.csv')}`);
+    }
     summary.samples = samples;
     saveJson(path.join(directory, 'summary.json'), summary);
     const review = Object.entries(summary.reviewTags).sort((a, b) => b[1] - a[1]);
@@ -76,7 +83,8 @@ async function dryRun(collection, target, output) {
         `Clasificación por imagen: **${summary.scopes.image}**. Campos generales de carruseles: **${summary.scopes.publication}**.`,
         `Etiquetas originales preservadas en manualTags/respaldo: **${summary.sourceTagsPreserved}**.`,
         `Omitidas: \`${JSON.stringify(summary.skipped)}\`.`, '',
-        'Los nombres y términos sin asignación segura se conservan en extraTags; no se descartan ni se usan para inferir atributos de una imagen.',
+        ...(MIGRATION_VERSION === 'copy-black-and-white-v2' ? ['Se agrega black and white a tratamiento visual y se conserva la descripción original.'] :
+            ['Los nombres y términos sin asignación segura se conservan en extraTags; no se descartan ni se usan para inferir atributos de una imagen.']),
         'No se utilizó IA ni se descargaron imágenes. No se modificó MongoDB en esta simulación.', '',
         '## Valores asignados por campo', '', ...Object.entries(summary.assignments).map(([field, count]) => `- ${field}: ${count}`), '',
         '## Etiquetas para revisión conservadas en extraTags', '', ...review.map(([term, count]) => `- ${term}: ${count}`), '',
@@ -162,7 +170,9 @@ async function rollback(collection, target, backup) {
 }
 
 async function main() {
-    const { values } = parseArgs({ options: { franchises: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, apply: { type: 'boolean' }, plan: { type: 'string' }, rollback: { type: 'string' }, out: { type: 'string' } } });
+    const { values } = parseArgs({ options: { 'black-and-white': { type: 'boolean' }, franchises: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, apply: { type: 'boolean' }, plan: { type: 'string' }, rollback: { type: 'string' }, out: { type: 'string' } } });
+    if (values['black-and-white'] && values.franchises) fail('Elige una sola migración.');
+    if (values['black-and-white']) { ({ MIGRATION_VERSION, SNAPSHOT_FIELDS, planLegacyWallpaper } = require('../src/utils/blackAndWhiteMetadata')); }
     if (values.franchises) { ({ MIGRATION_VERSION, SNAPSHOT_FIELDS, planLegacyWallpaper } = require('../src/utils/franchiseWallpaperMetadata')); }
     if (values.apply && (!values.plan || values.rollback || values['dry-run']) || values.rollback && values['dry-run']) { fail('Usa --dry-run, --apply --plan ARCHIVO o --rollback RESPALDO.'); }
     if (!process.env.MONGO_URI) { fail('Falta MONGO_URI en el entorno o .env del backend.'); }

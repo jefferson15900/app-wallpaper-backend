@@ -87,7 +87,7 @@ router.post('/track-search-click', async (req, res) => {
 router.get('/version', (req, res) => {
     try {
         res.json({
-            latestVersion: "3.3.6", // Versión superior a 3.1.2 para pruebas
+            latestVersion: "3.4.2",
             playStoreUrl: "market://details?id=com.vexel.wallpapers",
             fallbackUrl: "https://play.google.com/store/apps/details?id=com.vexel.wallpapers"
         });

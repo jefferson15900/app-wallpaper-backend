@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "migrate:bw": "node scripts/migrate-wallpaper-metadata.cjs --black-and-white",
     "dictionary:prepare": "node scripts/import-freedict.cts",
     "dictionary:import": "node scripts/import-freedict.cts --apply",
     "start": "node index.js"
